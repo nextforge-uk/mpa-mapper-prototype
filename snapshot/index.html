@@ -1,0 +1,1227 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UK MPA Mapper prototype</title>
+<style>
+/* required styles */
+
+.leaflet-pane,
+.leaflet-tile,
+.leaflet-marker-icon,
+.leaflet-marker-shadow,
+.leaflet-tile-container,
+.leaflet-pane > svg,
+.leaflet-pane > canvas,
+.leaflet-zoom-box,
+.leaflet-image-layer,
+.leaflet-layer {
+	position: absolute;
+	left: 0;
+	top: 0;
+	}
+.leaflet-container {
+	overflow: hidden;
+	}
+.leaflet-tile,
+.leaflet-marker-icon,
+.leaflet-marker-shadow {
+	-webkit-user-select: none;
+	   -moz-user-select: none;
+	        user-select: none;
+	  -webkit-user-drag: none;
+	}
+/* Prevents IE11 from highlighting tiles in blue */
+.leaflet-tile::selection {
+	background: transparent;
+}
+/* Safari renders non-retina tile on retina better with this, but Chrome is worse */
+.leaflet-safari .leaflet-tile {
+	image-rendering: -webkit-optimize-contrast;
+	}
+/* hack that prevents hw layers "stretching" when loading new tiles */
+.leaflet-safari .leaflet-tile-container {
+	width: 1600px;
+	height: 1600px;
+	-webkit-transform-origin: 0 0;
+	}
+.leaflet-marker-icon,
+.leaflet-marker-shadow {
+	display: block;
+	}
+/* .leaflet-container svg: reset svg max-width decleration shipped in Joomla! (joomla.org) 3.x */
+/* .leaflet-container img: map is broken in FF if you have max-width: 100% on tiles */
+.leaflet-container .leaflet-overlay-pane svg {
+	max-width: none !important;
+	max-height: none !important;
+	}
+.leaflet-container .leaflet-marker-pane img,
+.leaflet-container .leaflet-shadow-pane img,
+.leaflet-container .leaflet-tile-pane img,
+.leaflet-container img.leaflet-image-layer,
+.leaflet-container .leaflet-tile {
+	max-width: none !important;
+	max-height: none !important;
+	width: auto;
+	padding: 0;
+	}
+
+.leaflet-container img.leaflet-tile {
+	/* See: https://bugs.chromium.org/p/chromium/issues/detail?id=600120 */
+	mix-blend-mode: plus-lighter;
+}
+
+.leaflet-container.leaflet-touch-zoom {
+	-ms-touch-action: pan-x pan-y;
+	touch-action: pan-x pan-y;
+	}
+.leaflet-container.leaflet-touch-drag {
+	-ms-touch-action: pinch-zoom;
+	/* Fallback for FF which doesn't support pinch-zoom */
+	touch-action: none;
+	touch-action: pinch-zoom;
+}
+.leaflet-container.leaflet-touch-drag.leaflet-touch-zoom {
+	-ms-touch-action: none;
+	touch-action: none;
+}
+.leaflet-container {
+	-webkit-tap-highlight-color: transparent;
+}
+.leaflet-container a {
+	-webkit-tap-highlight-color: rgba(51, 181, 229, 0.4);
+}
+.leaflet-tile {
+	filter: inherit;
+	visibility: hidden;
+	}
+.leaflet-tile-loaded {
+	visibility: inherit;
+	}
+.leaflet-zoom-box {
+	width: 0;
+	height: 0;
+	-moz-box-sizing: border-box;
+	     box-sizing: border-box;
+	z-index: 800;
+	}
+/* workaround for https://bugzilla.mozilla.org/show_bug.cgi?id=888319 */
+.leaflet-overlay-pane svg {
+	-moz-user-select: none;
+	}
+
+.leaflet-pane         { z-index: 400; }
+
+.leaflet-tile-pane    { z-index: 200; }
+.leaflet-overlay-pane { z-index: 400; }
+.leaflet-shadow-pane  { z-index: 500; }
+.leaflet-marker-pane  { z-index: 600; }
+.leaflet-tooltip-pane   { z-index: 650; }
+.leaflet-popup-pane   { z-index: 700; }
+
+.leaflet-map-pane canvas { z-index: 100; }
+.leaflet-map-pane svg    { z-index: 200; }
+
+.leaflet-vml-shape {
+	width: 1px;
+	height: 1px;
+	}
+.lvml {
+	behavior: url(#default#VML);
+	display: inline-block;
+	position: absolute;
+	}
+
+
+/* control positioning */
+
+.leaflet-control {
+	position: relative;
+	z-index: 800;
+	pointer-events: visiblePainted; /* IE 9-10 doesn't have auto */
+	pointer-events: auto;
+	}
+.leaflet-top,
+.leaflet-bottom {
+	position: absolute;
+	z-index: 1000;
+	pointer-events: none;
+	}
+.leaflet-top {
+	top: 0;
+	}
+.leaflet-right {
+	right: 0;
+	}
+.leaflet-bottom {
+	bottom: 0;
+	}
+.leaflet-left {
+	left: 0;
+	}
+.leaflet-control {
+	float: left;
+	clear: both;
+	}
+.leaflet-right .leaflet-control {
+	float: right;
+	}
+.leaflet-top .leaflet-control {
+	margin-top: 10px;
+	}
+.leaflet-bottom .leaflet-control {
+	margin-bottom: 10px;
+	}
+.leaflet-left .leaflet-control {
+	margin-left: 10px;
+	}
+.leaflet-right .leaflet-control {
+	margin-right: 10px;
+	}
+
+
+/* zoom and fade animations */
+
+.leaflet-fade-anim .leaflet-popup {
+	opacity: 0;
+	-webkit-transition: opacity 0.2s linear;
+	   -moz-transition: opacity 0.2s linear;
+	        transition: opacity 0.2s linear;
+	}
+.leaflet-fade-anim .leaflet-map-pane .leaflet-popup {
+	opacity: 1;
+	}
+.leaflet-zoom-animated {
+	-webkit-transform-origin: 0 0;
+	    -ms-transform-origin: 0 0;
+	        transform-origin: 0 0;
+	}
+svg.leaflet-zoom-animated {
+	will-change: transform;
+}
+
+.leaflet-zoom-anim .leaflet-zoom-animated {
+	-webkit-transition: -webkit-transform 0.25s cubic-bezier(0,0,0.25,1);
+	   -moz-transition:    -moz-transform 0.25s cubic-bezier(0,0,0.25,1);
+	        transition:         transform 0.25s cubic-bezier(0,0,0.25,1);
+	}
+.leaflet-zoom-anim .leaflet-tile,
+.leaflet-pan-anim .leaflet-tile {
+	-webkit-transition: none;
+	   -moz-transition: none;
+	        transition: none;
+	}
+
+.leaflet-zoom-anim .leaflet-zoom-hide {
+	visibility: hidden;
+	}
+
+
+/* cursors */
+
+.leaflet-interactive {
+	cursor: pointer;
+	}
+.leaflet-grab {
+	cursor: -webkit-grab;
+	cursor:    -moz-grab;
+	cursor:         grab;
+	}
+.leaflet-crosshair,
+.leaflet-crosshair .leaflet-interactive {
+	cursor: crosshair;
+	}
+.leaflet-popup-pane,
+.leaflet-control {
+	cursor: auto;
+	}
+.leaflet-dragging .leaflet-grab,
+.leaflet-dragging .leaflet-grab .leaflet-interactive,
+.leaflet-dragging .leaflet-marker-draggable {
+	cursor: move;
+	cursor: -webkit-grabbing;
+	cursor:    -moz-grabbing;
+	cursor:         grabbing;
+	}
+
+/* marker & overlays interactivity */
+.leaflet-marker-icon,
+.leaflet-marker-shadow,
+.leaflet-image-layer,
+.leaflet-pane > svg path,
+.leaflet-tile-container {
+	pointer-events: none;
+	}
+
+.leaflet-marker-icon.leaflet-interactive,
+.leaflet-image-layer.leaflet-interactive,
+.leaflet-pane > svg path.leaflet-interactive,
+svg.leaflet-image-layer.leaflet-interactive path {
+	pointer-events: visiblePainted; /* IE 9-10 doesn't have auto */
+	pointer-events: auto;
+	}
+
+/* visual tweaks */
+
+.leaflet-container {
+	background: #ddd;
+	outline-offset: 1px;
+	}
+.leaflet-container a {
+	color: #0078A8;
+	}
+.leaflet-zoom-box {
+	border: 2px dotted #38f;
+	background: rgba(255,255,255,0.5);
+	}
+
+
+/* general typography */
+.leaflet-container {
+	font-family: "Helvetica Neue", Arial, Helvetica, sans-serif;
+	font-size: 12px;
+	font-size: 0.75rem;
+	line-height: 1.5;
+	}
+
+
+/* general toolbar styles */
+
+.leaflet-bar {
+	box-shadow: 0 1px 5px rgba(0,0,0,0.65);
+	border-radius: 4px;
+	}
+.leaflet-bar a {
+	background-color: #fff;
+	border-bottom: 1px solid #ccc;
+	width: 26px;
+	height: 26px;
+	line-height: 26px;
+	display: block;
+	text-align: center;
+	text-decoration: none;
+	color: black;
+	}
+.leaflet-bar a,
+.leaflet-control-layers-toggle {
+	background-position: 50% 50%;
+	background-repeat: no-repeat;
+	display: block;
+	}
+.leaflet-bar a:hover,
+.leaflet-bar a:focus {
+	background-color: #f4f4f4;
+	}
+.leaflet-bar a:first-child {
+	border-top-left-radius: 4px;
+	border-top-right-radius: 4px;
+	}
+.leaflet-bar a:last-child {
+	border-bottom-left-radius: 4px;
+	border-bottom-right-radius: 4px;
+	border-bottom: none;
+	}
+.leaflet-bar a.leaflet-disabled {
+	cursor: default;
+	background-color: #f4f4f4;
+	color: #bbb;
+	}
+
+.leaflet-touch .leaflet-bar a {
+	width: 30px;
+	height: 30px;
+	line-height: 30px;
+	}
+.leaflet-touch .leaflet-bar a:first-child {
+	border-top-left-radius: 2px;
+	border-top-right-radius: 2px;
+	}
+.leaflet-touch .leaflet-bar a:last-child {
+	border-bottom-left-radius: 2px;
+	border-bottom-right-radius: 2px;
+	}
+
+/* zoom control */
+
+.leaflet-control-zoom-in,
+.leaflet-control-zoom-out {
+	font: bold 18px 'Lucida Console', Monaco, monospace;
+	text-indent: 1px;
+	}
+
+.leaflet-touch .leaflet-control-zoom-in, .leaflet-touch .leaflet-control-zoom-out  {
+	font-size: 22px;
+	}
+
+
+/* layers control */
+
+.leaflet-control-layers {
+	box-shadow: 0 1px 5px rgba(0,0,0,0.4);
+	background: #fff;
+	border-radius: 5px;
+	}
+.leaflet-control-layers-toggle {
+	background-image: url(images/layers.png);
+	width: 36px;
+	height: 36px;
+	}
+.leaflet-retina .leaflet-control-layers-toggle {
+	background-image: url(images/layers-2x.png);
+	background-size: 26px 26px;
+	}
+.leaflet-touch .leaflet-control-layers-toggle {
+	width: 44px;
+	height: 44px;
+	}
+.leaflet-control-layers .leaflet-control-layers-list,
+.leaflet-control-layers-expanded .leaflet-control-layers-toggle {
+	display: none;
+	}
+.leaflet-control-layers-expanded .leaflet-control-layers-list {
+	display: block;
+	position: relative;
+	}
+.leaflet-control-layers-expanded {
+	padding: 6px 10px 6px 6px;
+	color: #333;
+	background: #fff;
+	}
+.leaflet-control-layers-scrollbar {
+	overflow-y: scroll;
+	overflow-x: hidden;
+	padding-right: 5px;
+	}
+.leaflet-control-layers-selector {
+	margin-top: 2px;
+	position: relative;
+	top: 1px;
+	}
+.leaflet-control-layers label {
+	display: block;
+	font-size: 13px;
+	font-size: 1.08333em;
+	}
+.leaflet-control-layers-separator {
+	height: 0;
+	border-top: 1px solid #ddd;
+	margin: 5px -10px 5px -6px;
+	}
+
+/* Default icon URLs */
+.leaflet-default-icon-path { /* used only in path-guessing heuristic, see L.Icon.Default */
+	background-image: url(images/marker-icon.png);
+	}
+
+
+/* attribution and scale controls */
+
+.leaflet-container .leaflet-control-attribution {
+	background: #fff;
+	background: rgba(255, 255, 255, 0.8);
+	margin: 0;
+	}
+.leaflet-control-attribution,
+.leaflet-control-scale-line {
+	padding: 0 5px;
+	color: #333;
+	line-height: 1.4;
+	}
+.leaflet-control-attribution a {
+	text-decoration: none;
+	}
+.leaflet-control-attribution a:hover,
+.leaflet-control-attribution a:focus {
+	text-decoration: underline;
+	}
+.leaflet-attribution-flag {
+	display: inline !important;
+	vertical-align: baseline !important;
+	width: 1em;
+	height: 0.6669em;
+	}
+.leaflet-left .leaflet-control-scale {
+	margin-left: 5px;
+	}
+.leaflet-bottom .leaflet-control-scale {
+	margin-bottom: 5px;
+	}
+.leaflet-control-scale-line {
+	border: 2px solid #777;
+	border-top: none;
+	line-height: 1.1;
+	padding: 2px 5px 1px;
+	white-space: nowrap;
+	-moz-box-sizing: border-box;
+	     box-sizing: border-box;
+	background: rgba(255, 255, 255, 0.8);
+	text-shadow: 1px 1px #fff;
+	}
+.leaflet-control-scale-line:not(:first-child) {
+	border-top: 2px solid #777;
+	border-bottom: none;
+	margin-top: -2px;
+	}
+.leaflet-control-scale-line:not(:first-child):not(:last-child) {
+	border-bottom: 2px solid #777;
+	}
+
+.leaflet-touch .leaflet-control-attribution,
+.leaflet-touch .leaflet-control-layers,
+.leaflet-touch .leaflet-bar {
+	box-shadow: none;
+	}
+.leaflet-touch .leaflet-control-layers,
+.leaflet-touch .leaflet-bar {
+	border: 2px solid rgba(0,0,0,0.2);
+	background-clip: padding-box;
+	}
+
+
+/* popup */
+
+.leaflet-popup {
+	position: absolute;
+	text-align: center;
+	margin-bottom: 20px;
+	}
+.leaflet-popup-content-wrapper {
+	padding: 1px;
+	text-align: left;
+	border-radius: 12px;
+	}
+.leaflet-popup-content {
+	margin: 13px 24px 13px 20px;
+	line-height: 1.3;
+	font-size: 13px;
+	font-size: 1.08333em;
+	min-height: 1px;
+	}
+.leaflet-popup-content p {
+	margin: 17px 0;
+	margin: 1.3em 0;
+	}
+.leaflet-popup-tip-container {
+	width: 40px;
+	height: 20px;
+	position: absolute;
+	left: 50%;
+	margin-top: -1px;
+	margin-left: -20px;
+	overflow: hidden;
+	pointer-events: none;
+	}
+.leaflet-popup-tip {
+	width: 17px;
+	height: 17px;
+	padding: 1px;
+
+	margin: -10px auto 0;
+	pointer-events: auto;
+
+	-webkit-transform: rotate(45deg);
+	   -moz-transform: rotate(45deg);
+	    -ms-transform: rotate(45deg);
+	        transform: rotate(45deg);
+	}
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+	background: white;
+	color: #333;
+	box-shadow: 0 3px 14px rgba(0,0,0,0.4);
+	}
+.leaflet-container a.leaflet-popup-close-button {
+	position: absolute;
+	top: 0;
+	right: 0;
+	border: none;
+	text-align: center;
+	width: 24px;
+	height: 24px;
+	font: 16px/24px Tahoma, Verdana, sans-serif;
+	color: #757575;
+	text-decoration: none;
+	background: transparent;
+	}
+.leaflet-container a.leaflet-popup-close-button:hover,
+.leaflet-container a.leaflet-popup-close-button:focus {
+	color: #585858;
+	}
+.leaflet-popup-scrolled {
+	overflow: auto;
+	}
+
+.leaflet-oldie .leaflet-popup-content-wrapper {
+	-ms-zoom: 1;
+	}
+.leaflet-oldie .leaflet-popup-tip {
+	width: 24px;
+	margin: 0 auto;
+
+	-ms-filter: "progid:DXImageTransform.Microsoft.Matrix(M11=0.70710678, M12=0.70710678, M21=-0.70710678, M22=0.70710678)";
+	filter: progid:DXImageTransform.Microsoft.Matrix(M11=0.70710678, M12=0.70710678, M21=-0.70710678, M22=0.70710678);
+	}
+
+.leaflet-oldie .leaflet-control-zoom,
+.leaflet-oldie .leaflet-control-layers,
+.leaflet-oldie .leaflet-popup-content-wrapper,
+.leaflet-oldie .leaflet-popup-tip {
+	border: 1px solid #999;
+	}
+
+
+/* div icon */
+
+.leaflet-div-icon {
+	background: #fff;
+	border: 1px solid #666;
+	}
+
+
+/* Tooltip */
+/* Base styles for the element that has a tooltip */
+.leaflet-tooltip {
+	position: absolute;
+	padding: 6px;
+	background-color: #fff;
+	border: 1px solid #fff;
+	border-radius: 3px;
+	color: #222;
+	white-space: nowrap;
+	-webkit-user-select: none;
+	-moz-user-select: none;
+	-ms-user-select: none;
+	user-select: none;
+	pointer-events: none;
+	box-shadow: 0 1px 3px rgba(0,0,0,0.4);
+	}
+.leaflet-tooltip.leaflet-interactive {
+	cursor: pointer;
+	pointer-events: auto;
+	}
+.leaflet-tooltip-top:before,
+.leaflet-tooltip-bottom:before,
+.leaflet-tooltip-left:before,
+.leaflet-tooltip-right:before {
+	position: absolute;
+	pointer-events: none;
+	border: 6px solid transparent;
+	background: transparent;
+	content: "";
+	}
+
+/* Directions */
+
+.leaflet-tooltip-bottom {
+	margin-top: 6px;
+}
+.leaflet-tooltip-top {
+	margin-top: -6px;
+}
+.leaflet-tooltip-bottom:before,
+.leaflet-tooltip-top:before {
+	left: 50%;
+	margin-left: -6px;
+	}
+.leaflet-tooltip-top:before {
+	bottom: 0;
+	margin-bottom: -12px;
+	border-top-color: #fff;
+	}
+.leaflet-tooltip-bottom:before {
+	top: 0;
+	margin-top: -12px;
+	margin-left: -6px;
+	border-bottom-color: #fff;
+	}
+.leaflet-tooltip-left {
+	margin-left: -6px;
+}
+.leaflet-tooltip-right {
+	margin-left: 6px;
+}
+.leaflet-tooltip-left:before,
+.leaflet-tooltip-right:before {
+	top: 50%;
+	margin-top: -6px;
+	}
+.leaflet-tooltip-left:before {
+	right: 0;
+	margin-right: -12px;
+	border-left-color: #fff;
+	}
+.leaflet-tooltip-right:before {
+	left: 0;
+	margin-left: -12px;
+	border-right-color: #fff;
+	}
+
+/* Printing */
+
+@media print {
+	/* Prevent printers from removing background-images of controls. */
+	.leaflet-control {
+		-webkit-print-color-adjust: exact;
+		print-color-adjust: exact;
+		}
+	}
+
+</style>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root{
+    color-scheme:light;
+    --ink:#0b0c0c; --muted:#505a5f; --line:#b1b4b6; --bg:#f3f2f1; --white:#fff;
+    --brand:#0b4f6c; --brand-2:#1d70b8; --focus:#ffdd00; --ok:#00703c; --warn:#d4351c; --amber:#f47738;
+    --sac:#1d70b8; --mcz:#00703c; --ncmpa:#912b88; --spa:#f47738;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font-family:Arial,Helvetica,sans-serif;color:var(--ink);background:var(--white)}
+  a{color:var(--brand-2)}
+  :focus-visible{outline:3px solid var(--focus);outline-offset:0;box-shadow:0 -2px var(--focus),0 4px var(--ink)}
+  .skip{position:absolute;left:-9999px}.skip:focus{left:8px;top:8px;z-index:9999;background:var(--focus);padding:8px}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+  header.top{display:flex;align-items:center;gap:16px;background:var(--brand);color:#fff;padding:10px 16px}
+  header.top h1{font-size:19px;margin:0;font-weight:700}
+  header.top .tag{background:var(--amber);color:#0b0c0c;font-size:12px;font-weight:700;padding:2px 6px;text-transform:uppercase}
+  header.top nav{margin-left:auto;display:flex;gap:4px}
+  header.top nav button{background:transparent;color:#fff;border:2px solid transparent;padding:6px 12px;font-size:15px;cursor:pointer}
+  header.top nav button[aria-pressed=true]{border-color:#fff;font-weight:700}
+  .banner{background:#fff4e5;border-bottom:3px solid var(--amber);padding:8px 16px;font-size:14px;display:none;align-items:center;gap:12px}
+  .banner.show{display:flex}
+
+  .view{display:none;height:calc(100% - 52px)}
+  .view.active{display:flex}
+  .banner.show ~ .view{height:calc(100% - 52px - 42px)}
+
+  /* Public view */
+  aside.side{width:380px;min-width:320px;border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--white)}
+  .tabs{display:flex;border-bottom:1px solid var(--line)}
+  .tabs button{flex:1;padding:10px;border:0;background:var(--bg);font-size:15px;cursor:pointer;border-bottom:4px solid transparent}
+  .tabs button[aria-selected=true]{background:#fff;border-bottom-color:var(--brand-2);font-weight:700}
+  .panel{padding:14px;overflow:auto;flex:1}
+  .panel[hidden]{display:none}
+  label.f{display:block;font-weight:700;margin:10px 0 4px;font-size:15px}
+  input[type=search],input[type=text],select,textarea{width:100%;font:inherit;padding:7px;border:2px solid var(--ink)}
+  textarea{min-height:90px}
+  fieldset{border:0;padding:0;margin:12px 0}
+  legend{font-weight:700;margin-bottom:6px}
+  .chk{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:15px}
+  .chk input{width:20px;height:20px}
+  .swatch{display:inline-block;width:14px;height:14px;border:1px solid #0003}
+  .results{list-style:none;padding:0;margin:8px 0}
+  .results li{border-bottom:1px solid var(--line)}
+  .results button{all:unset;display:block;width:100%;padding:9px 4px;cursor:pointer}
+  .results button:hover{background:var(--bg)}
+  .results button:focus-visible{background:var(--focus)}
+  .results .nm{font-weight:700;color:var(--brand-2);text-decoration:underline}
+  .results .meta{font-size:13px;color:var(--muted)}
+  .count{font-size:14px;color:var(--muted)}
+  .btn{font:inherit;font-size:15px;background:var(--ok);color:#fff;border:0;box-shadow:0 2px 0 #002d18;padding:8px 12px;cursor:pointer}
+  .btn.sec{background:#e1e4e5;color:var(--ink);box-shadow:0 2px 0 #929191}
+  .btn.warn{background:var(--warn);box-shadow:0 2px 0 #55150b}
+  .btn.link{all:unset;color:var(--brand-2);text-decoration:underline;cursor:pointer}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+  main.mapwrap{flex:1;position:relative}
+  #map{position:absolute;inset:0;background:#d5e4ec}
+  .legend{position:absolute;right:12px;bottom:24px;z-index:500;background:#fff;border:1px solid var(--line);padding:8px 10px;font-size:13px;box-shadow:0 2px 6px #0002}
+  .legend div{display:flex;align-items:center;gap:6px;margin:3px 0}
+
+  .site h2{font-size:22px;margin:4px 0 6px}
+  .pill{display:inline-block;font-size:12px;font-weight:700;padding:2px 6px;color:#fff;margin-right:4px}
+  table{border-collapse:collapse;width:100%;font-size:14px;margin:8px 0}
+  th,td{text-align:left;border-bottom:1px solid var(--line);padding:6px 4px;vertical-align:top}
+  dl{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:14px;margin:8px 0}
+  dt{font-weight:700}
+
+  /* Admin */
+  #admin{background:var(--bg)}
+  .adnav{width:230px;background:#fff;border-right:1px solid var(--line);padding:12px 0}
+  .adnav button{display:block;width:100%;text-align:left;border:0;background:none;padding:10px 16px;font-size:15px;cursor:pointer;border-left:4px solid transparent}
+  .adnav button[aria-current=page]{border-left-color:var(--brand-2);background:var(--bg);font-weight:700}
+  .adnav .badge{background:var(--warn);color:#fff;border-radius:10px;font-size:12px;padding:1px 7px;margin-left:6px}
+  .adbody{flex:1;overflow:auto;padding:20px 28px}
+  .adbody h2{margin-top:0}
+  .card{background:#fff;border:1px solid var(--line);padding:16px;margin-bottom:16px}
+  .layer-row{display:grid;grid-template-columns:32px 1fr 1.3fr 90px 90px 70px;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+  .layer-row.head{font-weight:700;border-bottom:2px solid var(--ink)}
+  .layer-row input[type=text]{padding:4px}
+  .changed{background:#fff7bf}
+  .status{display:inline-block;font-size:12px;font-weight:700;padding:2px 6px}
+  .status.ok{background:#cce2d8;color:#005a30}.status.bad{background:#f6d7d2;color:#942514}.status.pend{background:#fcd6c3;color:#6e3619}
+  .check{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+  .diff del{background:#f6d7d2}.diff ins{background:#cce2d8;text-decoration:none}
+  .note{font-size:13px;color:var(--muted)}
+  .legend{max-height:45%;overflow:auto}
+  .legend{width:250px}.legend details{margin:2px 0}.legend summary{cursor:pointer;font-weight:700}.legend img{display:block;max-width:230px;height:auto;margin:2px 0 6px}
+  .gfi-item{padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}.gfi-item:last-child{border:0}
+  .gfi-k{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+  .disc{font-size:13px;background:#f3f2f1;border-left:4px solid #f47738;padding:6px 8px;margin:0 0 6px}
+  .lg{display:flex;align-items:center;gap:6px;margin:3px 0}
+  .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;z-index:9999;display:none}
+  .toast.show{display:block}
+  @media (max-width:760px){
+    .view.active{flex-direction:column-reverse}
+    aside.side{width:100%;height:55%;min-width:0}
+    main.mapwrap{height:45%;flex:none}
+    .adnav{display:none}
+  }
+</style>
+</head>
+<body>
+<a class="skip" href="#sidepanel">Skip to site search</a>
+
+<header class="top">
+  <h1>UK MPA Mapper</h1><span class="tag">Prototype</span>
+  <nav aria-label="Prototype views">
+    <button id="nav-public" aria-pressed="true">Public mapper</button>
+    <button id="nav-admin" aria-pressed="false">Staff admin</button>
+  </nav>
+</header>
+<div class="banner" id="previewBanner" role="status">
+  <strong>Previewing unpublished draft.</strong> The public sees the published version.
+  <button class="btn sec" id="exitPreview">Exit preview</button>
+  <button class="btn" id="publishFromBanner">Publish draft</button>
+</div>
+
+<!-- ================= PUBLIC VIEW ================= -->
+<div class="view active" id="public">
+  <aside class="side" id="sidepanel" aria-label="Find and explore MPAs">
+    <div class="tabs" role="tablist">
+      <button role="tab" id="t-find" aria-selected="true" aria-controls="p-find">Find MPAs</button>
+      <button role="tab" id="t-layers" aria-selected="false" aria-controls="p-layers">Map layers</button>
+      <button role="tab" id="t-site" aria-selected="false" aria-controls="p-site">Site details</button>
+    </div>
+
+    <section class="panel" id="p-find" role="tabpanel" aria-labelledby="t-find">
+      <p class="disc">Independent prototype for a bid. Not an official JNCC service. This copy uses a snapshot of JNCC's public data taken on 4 December 2026 (Open Government Licence v3.0). <a href="https://nextforge-uk.github.io/mpa-mapper-prototype/" target="_blank" rel="noopener">Open the live version</a>, which reads JNCC's services directly.</p>
+      <label class="f" for="q">Search by site name or protected feature</label>
+      <input type="search" id="q" placeholder="e.g. Dogger, reefs, harbour porpoise">
+      <fieldset>
+        <legend>Designation type</legend>
+        <div id="desigFilters"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Location</legend>
+        <label class="chk"><input type="radio" name="loc" value="all" checked> All waters</label>
+        <label class="chk"><input type="radio" name="loc" value="offshore"> Offshore only</label>
+        <label class="chk"><input type="radio" name="loc" value="inshore"> Inshore only</label>
+      </fieldset>
+      <p class="count" id="count" aria-live="polite"></p>
+      <ul class="results" id="results"></ul>
+      <p class="note">Site list from JNCC's WFS (snapshot). It is a non-visual alternative to the map: every site on the map can also be reached here.</p>
+    </section>
+
+    <section class="panel" id="p-layers" role="tabpanel" aria-labelledby="t-layers" hidden>
+      <p class="note">Layers come from JNCC's public WMS and WFS (mpa-ows.jncc.gov.uk), saved as a snapshot for this copy. Staff choose which layers appear, their names and order, in the admin view. Click the map to see which sites are at that point.</p>
+      <div id="layerToggles"></div>
+    </section>
+
+    <section class="panel site" id="p-site" role="tabpanel" aria-labelledby="t-site" hidden>
+      <p>Select a site on the map or from the list.</p>
+    </section>
+  </aside>
+
+  <main class="mapwrap" aria-label="Map of UK Marine Protected Areas">
+    <div id="map"></div>
+    <div class="legend" id="legend"></div>
+  </main>
+</div>
+
+<!-- ================= ADMIN VIEW ================= -->
+<div class="view" id="admin">
+  <nav class="adnav" aria-label="Admin sections">
+    <button data-sec="layers" aria-current="page">Map layers</button>
+    <button data-sec="sites">Site content</button>
+    <button data-sec="publish">Check &amp; publish <span class="badge" id="pendingBadge" hidden>0</span></button>
+    <button data-sec="history">Version history</button>
+  </nav>
+  <div class="adbody" id="adbody"></div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+{
+/* ---------- Snapshot of JNCC public OGC data (built into this page's files) ---------- */
+const SNAP_DATE = '4 December 2026';
+const LIVE_URL = 'https://nextforge-uk.github.io/mpa-mapper-prototype/';
+const WMS = 'https://mpa-ows.jncc.gov.uk/mpa_mapper/wms';
+const DESIG = {
+  SAC:{label:'Special Area of Conservation (SAC)',layer:'sac_mc_full',hex:'#1d70b8'},
+  MCZ:{label:'Marine Conservation Zone (MCZ)',layer:'mcz',hex:'#00703c'},
+  NCMPA:{label:'Nature Conservation MPA (Scotland)',layer:'ncmpa_full',hex:'#912b88'},
+  SPA:{label:'Special Protection Area (SPA)',layer:'spa_mc_full',hex:'#b14a0e'}
+};
+let SITES = [], sitesError = null, CAPS = null, COUNTS = {};
+const GEO = {};   // layer name -> GeoJSON (loaded on demand)
+
+const clone = o => JSON.parse(JSON.stringify(o));
+const BASE_LAYERS = [
+  {id:'sac',  wms:'sac_mc_full', title:'Special Areas of Conservation', kind:'boundary', desig:'SAC',  visible:true, enabled:true},
+  {id:'mcz',  wms:'mcz',         title:'Marine Conservation Zones',     kind:'boundary', desig:'MCZ',  visible:true, enabled:true},
+  {id:'ncmpa',wms:'ncmpa_full',  title:'Nature Conservation MPAs',      kind:'boundary', desig:'NCMPA',visible:true, enabled:true},
+  {id:'spa',  wms:'spa_mc_full', title:'Special Protection Areas',      kind:'boundary', desig:'SPA',  visible:true, enabled:true},
+  {id:'reefs',    wms:'annexi_polygons_reefs',     title:'Annex I reefs (feature extent)',     kind:'feature', visible:true,  enabled:true},
+  {id:'sandbanks',wms:'annexi_polygons_sandbanks', title:'Annex I sandbanks (feature extent)', kind:'feature', visible:true,  enabled:true},
+  {id:'ukcs',     wms:'ukcs', title:'UK Continental Shelf limit', kind:'reference', visible:false, enabled:true},
+  {id:'ukts',     wms:'ukts', title:'UK Territorial Sea limit',   kind:'reference', visible:false, enabled:false}
+];
+const IMAGE_LAYERS = {annexi_polygons_reefs:1, annexi_polygons_sandbanks:1};
+const LINE_STYLE = {ukcs:{color:'#0b0c0c',weight:2,dashArray:'8 6'}, ukts:{color:'#505a5f',weight:1.5,dashArray:'3 4'}};
+let published = {version:3, layers:clone(BASE_LAYERS), sites:{
+  'UK0030352':{summary:'A large, shallow sandbank in the southern North Sea. It supports sandeels, which are an important food for seabirds, fish and marine mammals.',hidden:false}
+}};
+let draft = clone(published);
+let versions = [
+  {v:3,who:'A. Staff',when:'28 Nov 2026 14:10',what:'Added Dogger Bank summary; reordered layers'},
+  {v:2,who:'B. Staff',when:'12 Nov 2026 09:42',what:'Added Annex I sandbanks feature layer'},
+  {v:1,who:'Supplier',when:'01 Nov 2026 10:00',what:'Initial configuration'}
+];
+let previewing = false;
+const userVis = {};
+const cfg = () => previewing ? draft : published;
+const siteCfg = (code,c=cfg()) => c.sites[code] || {summary:'',hidden:false};
+const isOn = l => l.enabled && (l.id in userVis ? userVis[l.id] : l.visible);
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),3000);}
+window.demo = msg => {toast('Prototype: '+msg);return false;};
+async function copy(text,msg){try{await navigator.clipboard.writeText(text);toast(msg);}catch{toast('Your browser blocked copying.');}}
+const getJSON = f => fetch('data/'+f+'.json').then(r=>{if(!r.ok) throw new Error(f); return r.json();});
+
+/* ---------- Load snapshot data ---------- */
+async function loadSites(){
+  $('#count').textContent='Loading sites…';
+  try{
+    const [raw, caps, counts] = await Promise.all([getJSON('sites'), getJSON('caps'), getJSON('extent_counts')]);
+    CAPS = caps; COUNTS = counts;
+    SITES = Object.entries(DESIG).flatMap(([k,d])=>raw[d.layer].map(p=>({
+      code:p.site_code, name:p.site_name, desig:k, layer:d.layer, status:p.site_statu, country:p.country||'',
+      area:p.area_ha?Math.round(p.area_ha/100):null, est:p.est_date, link:p.sitelink, agency:p.agency,
+      features:[['Habitat',p.habitat],['Species',p.species],['Geology',p.geology]].flatMap(([t,v])=>v?v.split(';').map(s=>({type:t,name:s.trim()})).filter(x=>x.name):[]),
+      bbox:p.bbox, offshore:/offshore/i.test(p.country||''), inshore:/inshore/i.test(p.country||'')
+    }))).sort((a,b)=>a.name.localeCompare(b.name));
+  }catch(e){ sitesError=e; }
+}
+const geoPromises = {};
+function loadGeo(name){
+  if(!geoPromises[name]) geoPromises[name] = getJSON(name).then(j=>{GEO[name]=j; return j;});
+  return geoPromises[name];
+}
+
+/* ---------- Map (no tile basemap: JNCC coastline drawn from the snapshot) ---------- */
+const map = L.map('map',{keyboard:true,minZoom:4,maxZoom:12}).setView([56.5,-4],5);
+map.attributionControl.addAttribution('MPA data: JNCC and partners, OGL v3.0 (snapshot '+SNAP_DATE+')');
+map.createPane('coast'); map.getPane('coast').style.zIndex=250;
+loadGeo('uk_ire_iom_coast').then(j=>L.geoJSON(j,{pane:'coast',interactive:false,style:{color:'#8a8f93',weight:1,fillColor:'#eceae6',fillOpacity:1}}).addTo(map)).catch(()=>{});
+
+const mapLayers = {};
+let highlight = null, selected = null;
+const activeDesig = new Set(Object.keys(DESIG));
+const locVal = () => document.querySelector('input[name=loc]:checked').value;
+const siteByCode = {};
+function siteVisibleOnMap(code){
+  const s=siteByCode[code]; if(!s) return true;
+  const loc=locVal(); return !siteCfg(code).hidden && (loc==='all'||s[loc]);
+}
+function filterKey(){ return locVal()+'|'+Object.entries(cfg().sites).filter(([,v])=>v.hidden).map(([k])=>k).join(','); }
+
+function makeLayer(l){
+  if(l.kind==='boundary'){
+    const d=DESIG[l.desig], g=L.geoJSON(null,{interactive:false,style:{color:d.hex,weight:1.5,fillColor:d.hex,fillOpacity:.14}});
+    g._key=null; return g;
+  }
+  if(IMAGE_LAYERS[l.wms]){
+    const sw=L.CRS.EPSG3857.unproject(L.point(-2226390,6106855)), ne=L.CRS.EPSG3857.unproject(L.point(556597,9100000));
+    return L.imageOverlay('img/'+l.wms+'.png',L.latLngBounds(sw,ne),{interactive:false,alt:''});
+  }
+  if(LINE_STYLE[l.wms]){ const g=L.geoJSON(null,{interactive:false,style:LINE_STYLE[l.wms]}); loadGeo(l.wms).then(j=>g.addData(j)).catch(()=>{}); return g; }
+  return null;   // added from GetCapabilities: the live version would draw it from the WMS
+}
+function applyLayers(){
+  const layers=cfg().layers, n=layers.length, key=filterKey();
+  Object.keys(mapLayers).forEach(id=>{ if(!layers.find(l=>l.id===id)){ if(mapLayers[id]) map.removeLayer(mapLayers[id]); delete mapLayers[id]; }});
+  layers.forEach((l,i)=>{
+    if(!(l.id in mapLayers)) mapLayers[l.id]=makeLayer(l);
+    const w=mapLayers[l.id]; if(!w) return;
+    const on = isOn(l) && (l.kind!=='boundary' || activeDesig.has(l.desig));
+    if(on && !map.hasLayer(w)) w.addTo(map); if(!on && map.hasLayer(w)) map.removeLayer(w);
+    if(on && w.setZIndex) w.setZIndex(100+n-i);
+    if(on && l.kind==='boundary' && w._key!==key){
+      w._key=key;
+      loadGeo(l.wms).then(j=>{ if(w._key!==key) return; w.clearLayers();
+        w.addData({type:'FeatureCollection',features:j.features.filter(f=>siteVisibleOnMap(f.properties.c))});
+        layers.slice(i+1).forEach(x=>{}); orderVectors(); }).catch(()=>{});
+    }
+  });
+  orderVectors(); renderLayerToggles(); renderLegend();
+}
+function orderVectors(){ // vector layers share one pane: bring them to front bottom-up so list order wins
+  [...cfg().layers].reverse().forEach(l=>{const w=mapLayers[l.id]; if(w&&map.hasLayer(w)&&w.bringToFront) w.bringToFront();});
+  if(highlight) highlight.bringToFront();
+}
+
+/* Click the map: point-in-polygon against the snapshot boundaries */
+function inRing(x,y,r){let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const[xi,yi]=r[i],[xj,yj]=r[j];if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)c=!c;}return c;}
+function inGeom(x,y,g){return g.coordinates.some(p=>inRing(x,y,p[0])&&!p.slice(1).some(h=>inRing(x,y,h)));}
+map.on('click', e=>{
+  const x=e.latlng.lng, y=e.latlng.lat, hits=[];
+  cfg().layers.filter(l=>l.kind==='boundary'&&mapLayers[l.id]&&map.hasLayer(mapLayers[l.id])&&GEO[l.wms]).forEach(l=>{
+    GEO[l.wms].features.forEach(f=>{ const s=siteByCode[f.properties.c];
+      if(s && siteVisibleOnMap(s.code) && x>=s.bbox[0]&&x<=s.bbox[2]&&y>=s.bbox[1]&&y<=s.bbox[3] && inGeom(x,y,f.geometry)) hits.push({l,s}); });
+  });
+  const el=document.createElement('div');
+  if(!hits.length) el.innerHTML='<p>No protected area here.</p>';
+  hits.forEach(({l,s})=>{
+    const d=document.createElement('div'); d.className='gfi-item';
+    d.innerHTML=`<div class="gfi-k">${esc(l.title)}</div><strong>${esc(s.name)}</strong> <span class="note">${esc(s.status)}</span><br>`;
+    const b=document.createElement('button'); b.className='btn link'; b.textContent='View site details';
+    b.onclick=()=>{map.closePopup();selectSite(s.code);}; d.appendChild(b); el.appendChild(d);
+  });
+  L.popup({maxWidth:320}).setLatLng(e.latlng).setContent(el).openOn(map);
+});
+
+/* ---------- Public UI ---------- */
+$('#desigFilters').innerHTML=Object.entries(DESIG).map(([k,d])=>
+  `<label class="chk"><input type="checkbox" value="${k}" checked> <span class="swatch" style="background:${d.hex}"></span>${d.label}</label>`).join('');
+$('#desigFilters').addEventListener('change',e=>{e.target.checked?activeDesig.add(e.target.value):activeDesig.delete(e.target.value);refresh();});
+document.querySelectorAll('input[name=loc]').forEach(r=>r.addEventListener('change',refresh));
+let qT; $('#q').addEventListener('input',()=>{clearTimeout(qT);qT=setTimeout(refresh,150);});
+
+function visibleSites(){
+  const q=$('#q').value.trim().toLowerCase(), loc=locVal();
+  return SITES.filter(s=>!siteCfg(s.code).hidden && activeDesig.has(s.desig) && cfg().layers.find(l=>l.desig===s.desig)?.enabled
+    && (loc==='all'||s[loc])
+    && (!q || s.name.toLowerCase().includes(q) || s.features.some(f=>f.name.toLowerCase().includes(q))));
+}
+const MAXLIST=60;
+function refresh(){
+  applyLayers();
+  if(sitesError){ $('#count').innerHTML='<strong style="color:var(--warn)">Could not load the site list.</strong>'; return; }
+  if(!SITES.length) return;
+  const list=visibleSites();
+  $('#count').textContent=`${list.length} of ${SITES.length} sites match` + (list.length>MAXLIST?` – showing the first ${MAXLIST}, refine your search`:'');
+  $('#results').innerHTML=list.slice(0,MAXLIST).map(s=>`<li><button data-code="${esc(s.code)}"><span class="nm">${esc(s.name)}</span><br>
+    <span class="meta">${s.desig} · ${esc(s.country)}${s.features.length?` · ${s.features.length} feature${s.features.length>1?'s':''}`:''}</span></button></li>`).join('');
+}
+$('#results').addEventListener('click',e=>{const b=e.target.closest('button[data-code]'); if(b) selectSite(b.dataset.code);});
+
+function renderLayerToggles(){
+  const groups={boundary:'MPA boundaries',feature:'Protected features',reference:'Reference boundaries'};
+  $('#layerToggles').innerHTML=Object.entries(groups).map(([k,t])=>{
+    const ls=cfg().layers.filter(l=>l.enabled&&l.kind===k); if(!ls.length) return '';
+    return `<fieldset><legend>${t}</legend>${ls.map(l=>`<label class="chk"><input type="checkbox" data-layer="${esc(l.id)}" ${isOn(l)?'checked':''}> ${esc(l.title)}${mapLayers[l.id]===null?' <span class="note">(live version only)</span>':''}</label>`).join('')}</fieldset>`;
+  }).join('');
+}
+$('#layerToggles').addEventListener('change',e=>{ userVis[e.target.dataset.layer]=e.target.checked; applyLayers(); });
+function renderLegend(){
+  const on=cfg().layers.filter(l=>mapLayers[l.id]&&map.hasLayer(mapLayers[l.id]));
+  $('#legend').innerHTML=on.length?'<strong>Key</strong>'+on.map(l=>{
+    if(l.kind==='boundary') return `<div class="lg"><span class="swatch" style="background:${DESIG[l.desig].hex}55;border:2px solid ${DESIG[l.desig].hex}"></span>${esc(l.title)}</div>`;
+    if(LINE_STYLE[l.wms]) return `<div class="lg"><svg width="22" height="10" aria-hidden="true"><line x1="0" y1="5" x2="22" y2="5" stroke="${LINE_STYLE[l.wms].color}" stroke-width="2" stroke-dasharray="${LINE_STYLE[l.wms].dashArray}"/></svg>${esc(l.title)}</div>`;
+    return `<details open><summary>${esc(l.title)}</summary><img alt="" src="img/legend_${esc(l.wms)}.png"></details>`;
+  }).join(''):'<div>No layers switched on</div>';
+}
+
+async function selectSite(code){
+  const s=siteByCode[code]; if(!s) return;
+  selected=code; if(location.hash!=='#'+code) history.replaceState(null,'','#'+code);
+  const d=DESIG[s.desig], c=siteCfg(code), ext=COUNTS[s.name]||{};
+  const extRows=cfg().layers.filter(l=>l.enabled&&ext[l.wms]).map(l=>`<li>${esc(l.title)}: ${ext[l.wms].toLocaleString()} mapped polygon${ext[l.wms]>1?'s':''}</li>`);
+  $('#p-site').innerHTML=`
+    <button class="btn link" id="backToList">‹ Back to results</button>
+    <h2 tabindex="-1" id="siteH">${esc(s.name)}</h2>
+    <span class="pill" style="background:${d.hex}">${s.desig}</span>${s.offshore?'<span class="pill" style="background:#505a5f">Offshore</span>':''}${s.inshore?'<span class="pill" style="background:#505a5f">Inshore</span>':''}
+    ${c.summary?`<p>${esc(c.summary)}</p>`:'<p class="note">No summary has been written for this site yet.</p>'}
+    <dl><dt>Status</dt><dd>${esc(s.status)}</dd><dt>Site code</dt><dd>${esc(s.code)}</dd>
+      ${s.area!=null?`<dt>Area</dt><dd>${s.area.toLocaleString()} km²</dd>`:''}
+      <dt>Location</dt><dd>${esc(s.country)}</dd><dt>Designated</dt><dd>${esc(s.est||'–')}</dd><dt>Lead</dt><dd>${esc(s.agency||'–')}</dd></dl>
+    <h3>Protected features</h3>
+    ${s.features.length?`<table><thead><tr><th>Feature</th><th>Type</th></tr></thead><tbody>
+      ${s.features.map(f=>`<tr><td>${esc(f.name)}</td><td>${f.type}</td></tr>`).join('')}</tbody></table>`:'<p class="note">No features are listed in the boundary data.</p>'}
+    <h3>Mapped feature extents</h3>
+    ${extRows.length?`<ul>${extRows.join('')}</ul>`:'<p class="note">No mapped reef or sandbank extents for this site.</p>'}
+    <h3>Data and further information</h3>
+    <ul>
+      ${s.link?`<li><a href="${esc(s.link)}" target="_blank" rel="noopener">Site information page<span class="sr"> (opens in new tab)</span></a></li>`:''}
+      <li><button class="btn link" id="cpGeo">Copy boundary as GeoJSON</button> <span class="note">(simplified)</span></li>
+      <li><button class="btn link" id="cpWms">Copy WMS service URL</button></li>
+    </ul>`;
+  showTab('site'); $('#siteH').focus();
+  $('#backToList').onclick=()=>showTab('find');
+  $('#cpWms').onclick=()=>copy(WMS,'WMS service URL copied');
+  const bb=s.bbox; if(bb) map.fitBounds([[bb[1],bb[0]],[bb[3],bb[2]]],{padding:[40,40],maxZoom:10});
+  if(highlight){map.removeLayer(highlight);highlight=null;}
+  const j=await loadGeo(s.layer).catch(()=>null); if(!j||selected!==code) return;
+  const f=j.features.find(x=>x.properties.c===code); if(!f) return;
+  $('#cpGeo').onclick=()=>copy(JSON.stringify({type:'Feature',properties:{site_code:s.code,site_name:s.name},geometry:f.geometry}),'Boundary GeoJSON copied');
+  highlight=L.featureGroup([L.geoJSON(f,{style:{color:'#ffdd00',weight:5,fill:false},interactive:false}),
+    L.geoJSON(f,{style:{color:'#0b0c0c',weight:1.5,fill:false,dashArray:'4 4'},interactive:false})]).addTo(map);
+}
+function showTab(t){ ['find','layers','site'].forEach(x=>{ $('#t-'+x).setAttribute('aria-selected',x===t); $('#p-'+x).hidden=x!==t; }); }
+['find','layers','site'].forEach(t=>$('#t-'+t).addEventListener('click',()=>showTab(t)));
+document.querySelector('.tabs').addEventListener('keydown',e=>{
+  const ts=['find','layers','site']; const i=ts.findIndex(x=>$('#t-'+x)===document.activeElement);
+  if(i<0)return; if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const n=ts[(i+(e.key==='ArrowRight'?1:2))%3];showTab(n);$('#t-'+n).focus();}
+});
+
+function setView(v){
+  $('#public').classList.toggle('active',v==='public'); $('#admin').classList.toggle('active',v==='admin');
+  $('#nav-public').setAttribute('aria-pressed',v==='public'); $('#nav-admin').setAttribute('aria-pressed',v==='admin');
+  if(v==='public'){setTimeout(()=>map.invalidateSize(),0); refresh();} else renderAdmin();
+}
+$('#nav-public').onclick=()=>setView('public'); $('#nav-admin').onclick=()=>setView('admin');
+
+/* ---------- Admin ---------- */
+let adSec='layers';
+document.querySelectorAll('.adnav button').forEach(b=>b.onclick=()=>{adSec=b.dataset.sec;renderAdmin();});
+const siteName = code => (siteByCode[code]||{name:code}).name;
+function changes(){
+  const out=[];
+  draft.layers.forEach((l,i)=>{
+    const p=published.layers.find(x=>x.id===l.id);
+    if(!p){ out.push({kind:'Layer',item:l.title,field:'Added',from:'–',to:l.wms}); return; }
+    const pi=published.layers.indexOf(p);
+    if(l.title!==p.title) out.push({kind:'Layer',item:p.title,field:'Title',from:p.title,to:l.title});
+    if(l.enabled!==p.enabled) out.push({kind:'Layer',item:l.title,field:'Shown to public',from:p.enabled?'Yes':'No',to:l.enabled?'Yes':'No'});
+    if(l.visible!==p.visible) out.push({kind:'Layer',item:l.title,field:'On by default',from:p.visible?'Yes':'No',to:l.visible?'Yes':'No'});
+    if(i!==pi) out.push({kind:'Layer',item:l.title,field:'Order',from:'#'+(pi+1),to:'#'+(i+1)});
+  });
+  new Set([...Object.keys(published.sites),...Object.keys(draft.sites)]).forEach(code=>{
+    const a=siteCfg(code,published), b=siteCfg(code,draft);
+    if(a.summary!==b.summary) out.push({kind:'Site',item:siteName(code),field:'Summary',from:a.summary||'(none)',to:b.summary||'(none)'});
+    if(a.hidden!==b.hidden) out.push({kind:'Site',item:siteName(code),field:'Shown to public',from:a.hidden?'No':'Yes',to:b.hidden?'No':'Yes'});
+  });
+  return out;
+}
+function checks(){
+  const r=[], caps=new Set((CAPS?.layers||[]).map(c=>c.name));
+  const missing=draft.layers.filter(l=>l.enabled&&!caps.has(l.wms));
+  r.push(missing.length?{ok:false,msg:'Not offered by the WMS: '+missing.map(l=>l.wms).join(', ')}:{ok:true,msg:`All ${draft.layers.filter(l=>l.enabled).length} enabled layers are offered by the WMS (checked against GetCapabilities from ${SNAP_DATE}; the live version checks at publish time)`});
+  const long=Object.entries(draft.sites).filter(([,v])=>v.summary&&v.summary.length>400);
+  r.push(long.length?{ok:false,msg:'Summary over 400 characters: '+long.map(([k])=>siteName(k)).join(', ')}:{ok:true,msg:'Site summaries are within the 400-character limit'});
+  r.push(draft.layers.some(l=>!l.title.trim())?{ok:false,msg:'A layer has no public title'}:{ok:true,msg:'Every layer has a public title'});
+  r.push(draft.layers.some(l=>l.kind==='boundary'&&l.enabled)?{ok:true,msg:'At least one MPA boundary layer is enabled'}:{ok:false,msg:'At least one MPA boundary layer must stay enabled'});
+  return r;
+}
+function updateBadge(){const n=changes().length;const b=$('#pendingBadge');b.hidden=!n;b.textContent=n;}
+
+function renderAdmin(){
+  document.querySelectorAll('.adnav button').forEach(b=>{ if(b.dataset.sec===adSec) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current'); });
+  updateBadge(); const body=$('#adbody');
+  if(adSec==='layers'){
+    const have=new Set(draft.layers.map(l=>l.wms));
+    const avail=(CAPS?.layers||[]).filter(c=>!have.has(c.name)).sort((a,b)=>a.title.localeCompare(b.title));
+    body.innerHTML=`<h2>Map layers</h2>
+    <p class="note">Choose which layers from JNCC's WMS the public sees, what they're called and their order (top of the list draws on top). Changes go into a <strong>draft</strong>; nothing goes live until you publish.</p>
+    <div class="card">
+      <div class="layer-row head"><span></span><span>Public title</span><span>WMS layer</span><span>Shown</span><span>On by default</span><span>Order</span></div>
+      ${draft.layers.map((l,i)=>{const p=published.layers.find(x=>x.id===l.id);
+        const ch=!p||l.title!==p.title||l.enabled!==p.enabled||l.visible!==p.visible||published.layers.indexOf(p)!==i;
+        return `<div class="layer-row ${ch?'changed':''}"><span>${i+1}</span>
+        <input type="text" aria-label="Public title for ${esc(l.wms)}" data-i="${i}" data-f="title" value="${esc(l.title)}">
+        <code style="font-size:12px">${esc(l.wms)}</code>
+        <input type="checkbox" aria-label="Shown to public: ${esc(l.title)}" data-i="${i}" data-f="enabled" ${l.enabled?'checked':''}>
+        <input type="checkbox" aria-label="On by default: ${esc(l.title)}" data-i="${i}" data-f="visible" ${l.visible?'checked':''}>
+        <span><button class="btn sec" aria-label="Move ${esc(l.title)} up" data-up="${i}" ${i?'':'disabled'}>↑</button><button class="btn sec" aria-label="Move ${esc(l.title)} down" data-down="${i}" ${i<draft.layers.length-1?'':'disabled'}>↓</button></span></div>`;}).join('')}
+      <div style="margin-top:14px"><label class="f" for="addSel">Add a layer from the WMS (${avail.length} more offered)</label>
+        <div class="row"><select id="addSel" style="max-width:520px">${avail.map(c=>`<option value="${esc(c.name)}">${esc(c.title)} (${esc(c.name)})</option>`).join('')}</select><button class="btn sec" id="addBtn" ${avail.length?'':'disabled'}>Add layer</button></div>
+        <p class="note">In this snapshot, added layers appear in the configuration but are not drawn; the live version draws them straight from the WMS.</p></div>
+    </div>
+    <div class="row"><button class="btn sec" id="prevBtn">Preview draft on map</button><button class="btn" id="goPub">Continue to check &amp; publish</button></div>`;
+    body.querySelectorAll('input[data-f]').forEach(inp=>inp.addEventListener(inp.type==='text'?'input':'change',e=>{
+      const l=draft.layers[+e.target.dataset.i]; const f=e.target.dataset.f; l[f]=e.target.type==='checkbox'?e.target.checked:e.target.value;
+      updateBadge(); e.target.closest('.layer-row').classList.add('changed');
+    }));
+    body.querySelectorAll('[data-up],[data-down]').forEach(b=>b.onclick=()=>{
+      const i=+(b.dataset.up??b.dataset.down), j=b.dataset.up!==undefined?i-1:i+1;
+      [draft.layers[i],draft.layers[j]]=[draft.layers[j],draft.layers[i]]; renderAdmin();
+    });
+    $('#addBtn').onclick=()=>{const c=avail.find(x=>x.name===$('#addSel').value); if(!c) return;
+      draft.layers.push({id:c.name,wms:c.name,title:c.title,kind:'feature',visible:true,enabled:true}); renderAdmin(); toast(`Added “${c.title}” to the draft`);};
+  }
+  if(adSec==='sites'){
+    if(!SITES.length){ body.innerHTML='<h2>Site content</h2><p>Sites are still loading…</p>'; return; }
+    body.innerHTML=`<h2>Site content</h2>
+    <p class="note">Boundaries, codes and feature lists come from the OGC services. Here staff add the plain-English content shown alongside them, and can hide a site if needed.</p>
+    <label class="f" for="siteSel">Site (${SITES.length} from the WFS)</label>
+    <select id="siteSel">${Object.entries(DESIG).map(([k,d])=>`<optgroup label="${d.label}">${SITES.filter(s=>s.desig===k).map(s=>{
+      const a=siteCfg(s.code,published),b=siteCfg(s.code,draft);const ed=a.summary!==b.summary||a.hidden!==b.hidden;
+      return `<option value="${esc(s.code)}">${esc(s.name)}${b.summary?' ✓':''}${ed?' (edited)':''}</option>`;}).join('')}</optgroup>`).join('')}</select>
+    <p class="note">✓ = has a summary</p>
+    <div class="card" style="margin-top:12px" id="siteEd"></div>`;
+    const sel=$('#siteSel'); sel.value=window._adSite||'UK0030352';
+    const ed=()=>{const code=sel.value; window._adSite=code; const s=siteByCode[code];
+      const d=draft.sites[code]||(draft.sites[code]={summary:'',hidden:false});
+      $('#siteEd').innerHTML=`<p class="note">From the service: ${esc(s.status)} · ${esc(s.country)} · ${s.features.length} listed feature(s)</p>
+      <label class="f" for="sum">Summary <span class="note">(plain English, max 400 characters)</span></label>
+      <textarea id="sum" maxlength="600">${esc(d.summary)}</textarea><p class="note" id="cc"></p>
+      <label class="chk"><input type="checkbox" id="vis" ${!d.hidden?'checked':''}> Show this site to the public</label>
+      <div class="row" style="margin-top:10px"><button class="btn sec" id="prevBtn">Preview draft on map</button><button class="btn sec" id="revert">Revert to published</button></div>`;
+      const cc=()=>{const n=$('#sum').value.length;$('#cc').textContent=`${n} / 400 characters`;$('#cc').style.color=n>400?'var(--warn)':'';};cc();
+      $('#sum').oninput=e=>{d.summary=e.target.value;cc();updateBadge();};
+      $('#vis').onchange=e=>{d.hidden=!e.target.checked;updateBadge();};
+      $('#revert').onclick=()=>{draft.sites[code]=clone(siteCfg(code,published));renderAdmin();toast('Reverted to the published version');};
+      $('#prevBtn').onclick=()=>startPreview(code);
+    };
+    sel.onchange=ed; ed();
+  }
+  if(adSec==='publish'){
+    const ch=changes(), ck=checks(), blocked=ck.some(c=>!c.ok);
+    body.innerHTML=`<h2>Check &amp; publish</h2>
+    <div class="card"><h3 style="margin-top:0">Changes since version ${published.version}</h3>
+      ${ch.length?`<table class="diff"><thead><tr><th>Type</th><th>Item</th><th>Field</th><th>Change</th></tr></thead><tbody>
+      ${ch.map(c=>`<tr><td>${c.kind}</td><td>${esc(c.item)}</td><td>${c.field}</td><td><del>${esc(c.from)}</del><br><ins>${esc(c.to)}</ins></td></tr>`).join('')}</tbody></table>`
+      :'<p>No unpublished changes. Edit layers or site content to create a draft.</p>'}
+    </div>
+    <div class="card"><h3 style="margin-top:0">Automatic checks</h3>
+      ${ck.map(c=>`<div class="check"><span class="status ${c.ok?'ok':'bad'}">${c.ok?'Pass':'Fix'}</span><span>${esc(c.msg)}</span></div>`).join('')}</div>
+    <div class="card"><label class="f" for="pubNote">Publication note (for version history)</label><input type="text" id="pubNote" placeholder="e.g. Updated Dogger Bank summary">
+      <div class="row" style="margin-top:12px">
+        <button class="btn sec" id="prevBtn" ${ch.length?'':'disabled'}>Preview draft on map</button>
+        <button class="btn" id="pubBtn" ${!ch.length||blocked?'disabled':''}>Publish version ${published.version+1}</button>
+        <button class="btn warn" id="discard" ${ch.length?'':'disabled'}>Discard draft</button>
+      </div>${blocked&&ch.length?'<p class="note" style="color:var(--warn)">Fix the failed checks before publishing.</p>':''}
+    </div>`;
+    $('#pubBtn').onclick=()=>publish($('#pubNote').value);
+    $('#discard').onclick=e=>{ const b=e.currentTarget;
+      if(b.dataset.armed){draft=clone(published);renderAdmin();toast('Draft discarded');}
+      else{b.dataset.armed='1';b.textContent='Click again to discard all changes';} };
+  }
+  if(adSec==='history'){
+    body.innerHTML=`<h2>Version history</h2><div class="card"><table><thead><tr><th>Version</th><th>Published</th><th>By</th><th>Note</th><th></th></tr></thead><tbody>
+      ${versions.map((h,i)=>`<tr><td>v${h.v}${i===0?' <span class="status ok">Live</span>':''}</td><td>${h.when}</td><td>${h.who}</td><td>${esc(h.what)}</td>
+      <td>${i?`<button class="btn sec" onclick="demo('Restores v${h.v} as a new draft for checking')">Restore as draft</button>`:''}</td></tr>`).join('')}
+    </tbody></table></div>`;
+  }
+  const pb=$('#prevBtn'); if(pb && !pb.onclick) pb.onclick=()=>startPreview();
+  const gp=$('#goPub'); if(gp) gp.onclick=()=>{adSec='publish';renderAdmin();};
+}
+function startPreview(code){ previewing=true; $('#previewBanner').classList.add('show'); setView('public'); if(code) selectSite(code); }
+function endPreview(){previewing=false;$('#previewBanner').classList.remove('show');adSec='publish';setView('admin');}
+$('#exitPreview').onclick=endPreview; $('#publishFromBanner').onclick=endPreview;
+function publish(note){
+  const n=changes().length;
+  Object.keys(draft.sites).forEach(k=>{const v=draft.sites[k]; if(!v.summary&&!v.hidden) delete draft.sites[k];});
+  published=clone(draft); published.version++; draft=clone(published);
+  versions.unshift({v:published.version,who:'You',when:new Date().toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}),what:note||`${n} change${n>1?'s':''}`});
+  toast(`Version ${published.version} published. It is now live on the public mapper.`); adSec='history'; renderAdmin();
+}
+
+/* ---------- Start ---------- */
+applyLayers();
+loadSites().then(()=>{
+  SITES.forEach(s=>siteByCode[s.code]=s);
+  refresh();
+  const h=decodeURIComponent(location.hash.slice(1)); if(siteByCode[h]) selectSite(h);
+});
+window.addEventListener('hashchange',()=>{const h=decodeURIComponent(location.hash.slice(1)); if(siteByCode[h]&&h!==selected) selectSite(h);});
+}
+</script>
+</body>
+</html>
